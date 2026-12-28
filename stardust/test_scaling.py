@@ -1,5 +1,7 @@
 """合成测试：把真实截图缩放/加黑边成各种窗口尺寸，检查识别与点击坐标映射。"""
 import os
+import sys
+
 import cv2
 import numpy as np
 import vision as v
@@ -27,9 +29,43 @@ def fit(img, W, H):
     return out, s, ox, oy
 
 
+def count_images():
+    """用真实截图里的 0/3/5（7 为手绘）拼出各种剩余次数。返回 {次数: 图}。"""
+    y0, y1, x0, w, step = 1055, 1110, 1030, 24, 22       # 首位数字的位置、宽度、字距
+    end = v.imread(os.path.join(CAP, "end_state.png"))
+    bg = end[y0:y1, 1150:1150 + w]
+    glyph = {"0": end[y0:y1, x0:x0 + w]}
+    for d, f in {"3": "nav_only.png", "5": "s4.png"}.items():
+        glyph[d] = v.imread(os.path.join(CAP, f))[y0:y1, x0:x0 + w]
+    g7 = bg.copy()
+    cv2.fillPoly(g7, [np.int32([(3, 14), (21, 14), (21, 18), (11, 42), (5, 42), (15, 19), (3, 19)])],
+                 (255, 255, 255), cv2.LINE_AA)
+    glyph["7"] = g7
+    out = {}
+    for text in ("0", "3", "5", "7", "30", "50", "70", "300", "35", "57"):
+        img = end.copy()
+        img[y0:y1, x0:x0 + w] = bg
+        for i, d in enumerate(text):
+            x = x0 + i * step
+            img[y0:y1, x:x + w] = np.maximum(img[y0:y1, x:x + w], glyph[d])
+        out[text] = img
+    return out
+
+
+COUNTS = count_images()
+if len(sys.argv) > 1:                                    # 可只测指定尺寸：python test_scaling.py 1280x720
+    SIZES = [tuple(map(int, a.split("x"))) for a in sys.argv[1:]]
+
 fails = 0
 for W, H in SIZES:
     errs = []
+    for text, src in COUNTS.items():
+        img = fit(src, W, H)[0]
+        fr = v.find_window_frame(img)
+        if not fr:
+            errs.append(f"次数{text}:未找到窗口"); continue
+        if v.plays_left_is_zero(fr.warp(img)) != (text == "0"):
+            errs.append(f"次数{text}:0次判断错")
     for f, (board, page, zero, sel) in CASES.items():
         img, s, ox, oy = fit(v.imread(os.path.join(CAP, f)), W, H)
         fr = v.find_window_frame(img)
@@ -67,3 +103,4 @@ for W, H in SIZES:
     fails += bool(errs)
     print(f"{W}x{H}: " + ("OK" if not errs else "; ".join(errs)))
 print("全部通过" if not fails else f"{fails} 个尺寸有问题")
+sys.exit(1 if fails else 0)

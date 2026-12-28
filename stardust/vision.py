@@ -187,8 +187,27 @@ def on_stardust_page(base_img):
     return _score_at(base_img, "page_stardust.png") > 0.8
 
 
+def _count_span(base_img):
+    """“剩余占卜次数:” 右侧数字的总宽度（基准像素），没找到数字返回 0。"""
+    t = tpl("page_stardust.png")
+    h, w = t.shape[:2]
+    cx, cy = TEMPLATE_CENTER["page_stardust.png"]
+    x0, y0 = int(cx - w / 2 - 40), int(cy - h / 2 - 40)
+    r = cv2.matchTemplate(base_img[y0:y0 + h + 80, x0:x0 + w + 80], t, cv2.TM_CCOEFF_NORMED)
+    _, _, _, loc = cv2.minMaxLoc(r)
+    x, y = x0 + loc[0] + w, y0 + loc[1]                 # 标签（含冒号）右边缘
+    gray = cv2.cvtColor(base_img[y:y + h, x:x + 130], cv2.COLOR_BGR2GRAY)
+    _, _, stats, _ = cv2.connectedComponentsWithStats((gray > 140).astype(np.uint8))
+    digits = [s for s in stats[1:] if s[3] >= 18]       # 数字高约 29，矮的是背景星点
+    if not digits:
+        return 0
+    return int(max(s[0] + s[2] for s in digits) - min(s[0] for s in digits))
+
+
 def plays_left_is_zero(base_img):
-    return _score_at(base_img, "count_0.png", pad=25) > 0.9
+    # 模板只有一个 “0”，在 10/30/70 这类数字的末位上也会高分，所以还要确认只有一位数
+    # （一位数宽约 20，两位数宽 40 以上）
+    return _score_at(base_img, "count_0.png", pad=25) > 0.9 and 0 < _count_span(base_img) <= 30
 
 
 def selected_line(base_img):
